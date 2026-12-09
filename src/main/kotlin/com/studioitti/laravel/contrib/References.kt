@@ -71,12 +71,12 @@ object References {
 		val inLayout = isInLayout(path)
 
 		return when {
-			isLayoutField(path) && path.last() == "repeater" ->
+			isLayoutField(scalar, path) && path.last() == "repeater" ->
 				FieldPath.references(scalar, model, text, range, PathMode.FIELD) + Targets.repeaterCheck(scalar, model, text, range)
 
 			joined in setOf("list.columns.[]", "list.columns.[].field", "list.search.[]", "list.totals.[].field")
 				|| FILTER_PATH.matches(joined)
-				|| isLayoutField(path) ->
+				|| isLayoutField(scalar, path) ->
 				FieldPath.references(scalar, model, text, range, PathMode.FIELD)
 
 			inLayout && (path.last() == "slot" || path.last() == "emptySlot" || path.getOrNull(path.size - 2) == "cells") ->
@@ -112,13 +112,21 @@ object References {
 		path.size >= 3 && path[0] in setOf("edit", "create") && path[1] == "formLayout" && "props" !in path
 
 	/**
-	 * A bare item of a formLayout sequence, or a `field:` / `repeater:` value. Not inside a repeater's
-	 * `item` (named relative to the item) nor `props` (passed through to Vuetify).
+	 * A bare item of a formLayout sequence, a colspan's `item:`, or a `field:` / `repeater:` value. Not inside a
+	 * repeater's `item` (named relative to the item) nor `props` (passed through to Vuetify).
 	 */
-	private fun isLayoutField(path: List<String>): Boolean {
-		if (!isInLayout(path) || "item" in path) return false
-		return path.last() == "[]" || path.last() == "field" || path.last() == "repeater"
+	private fun isLayoutField(scalar: YAMLScalar, path: List<String>): Boolean {
+		if (!isInLayout(path)) return false
+		val keyValues = generateSequence(scalar.parent) { it.parent }.filterIsInstance<YAMLKeyValue>()
+		if (keyValues.any { it.keyText == "item" && it.siblingKey("repeater") }) return false
+		return when (path.last()) {
+			"[]", "field", "repeater" -> true
+			"item" -> (scalar.parent as YAMLKeyValue).siblingKey("colspan")
+			else -> false
+		}
 	}
+
+	private fun YAMLKeyValue.siblingKey(key: String) = (parent as? YAMLMapping)?.getKeyValueByKey(key) != null
 
 	private fun yamlPath(element: PsiElement): List<String> {
 		val out = ArrayList<String>()
@@ -202,15 +210,18 @@ object References {
 
 	/**
 	 * A field name in a registry entry's `formLayout` (config/cms-blocks.php, cms-popups.php): a bare item,
-	 * or a `field` / `repeater` value, resolved against the same entry's `fields`.
+	 * a colspan's `item`, or a `field` / `repeater` value, resolved against the same entry's `fields`.
 	 */
 	private fun registryLayoutField(literal: StringLiteralExpression, text: String, range: TextRange, key: String?): Array<PsiReference>? {
 		val bare = key == null && (literal.parent is ArrayCreationExpression || literal.parent?.parent is ArrayCreationExpression)
-		if (!bare && key != "field" && key != "repeater") return null
+		val hashes = generateSequence(literal.parent) { it.parent }.filterIsInstance<ArrayHashElement>()
+		val colspanItem = key == "item" && hashes.firstOrNull()?.hasSibling("colspan") == true
+		if (!bare && !colspanItem && key != "field" && key != "repeater") return null
 		var layout: ArrayHashElement? = null
-		for (hash in generateSequence(literal.parent) { it.parent }.filterIsInstance<ArrayHashElement>()) {
+		for (hash in hashes) {
 			val k = PhpArrays.keyOf(hash)
-			if (k == "props" || k == "item") return null
+			// a repeater's `item` names fields relative to the item
+			if (k == "props" || (k == "item" && hash.hasSibling("repeater"))) return null
 			if (k == "formLayout") {
 				layout = hash
 				break
@@ -221,6 +232,8 @@ object References {
 		if (fields() == null) return null
 		return Targets.arrayKey(literal, text, range, fields, "field", "No field '$text' in this entry's fields")
 	}
+
+	private fun ArrayHashElement.hasSibling(key: String) = (parent as? ArrayCreationExpression)?.let { PhpArrays.entry(it, key) } != null
 
 	/** `#[Restricted('perm')]` on a class, or on a method (`classScope@perm`). */
 	private fun restricted(literal: StringLiteralExpression, text: String, range: TextRange): Array<PsiReference>? {

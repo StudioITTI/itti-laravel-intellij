@@ -258,6 +258,22 @@ class Phase2Test : BasePlatformTestCase() {
 		assertEquals("qty", (r.single().single() as org.jetbrains.yaml.psi.YAMLKeyValue).keyText)
 	}
 
+	fun testColspanItemIsAFieldButRepeaterItemIsNot() {
+		val text = "edit:\n  formLayout:\n" +
+			"    - colspan: 2\n      item: lines\n" +
+			"    - colspan: 2\n      item:\n        field: lines\n" +
+			"    - colspan: 2\n      item:\n        section:\n          - lines\n" +
+			"    - repeater: lines\n      item:\n        - lines\n"
+		val file = myFixture.addFileToProject("app/Domains/Users/EditSchema.yaml", text)
+		val resolved = Regex("lines").findAll(text).map { m ->
+			val host = file.findReferenceAt(m.range.first + 2)?.element ?: return@map null
+			val targets = (References.of(host).first() as PsiPolyVariantReference).multiResolve(false).mapNotNull { it.element }
+			targets.filterIsInstance<org.jetbrains.yaml.psi.YAMLKeyValue>().first().keyText
+		}.toList()
+		// the three colspan items and the repeater resolve; the repeater's own item does not
+		assertEquals(listOf("lines", "lines", "lines", "lines", null), resolved)
+	}
+
 	fun testHtmlPresetInYamlAndPhp() {
 		assertEquals("'minimal'", refs("app/Domains/Users/X/ModelSchema.yaml", "fields:\n  b:\n    html-preset: mini<caret>mal\n").single().single().text)
 		assertEquals("'minimal'", refs("app/Domains/Pages/Types/T.php", "<?php return ['b' => ['html-preset' => 'mini<caret>mal']];").single().single().text)
@@ -300,6 +316,12 @@ class Phase2Test : BasePlatformTestCase() {
 		val w = warnings("config/cms-popups.php", "<?php return ['x' => ['fields' => ['a' => []], 'formLayout' => ['b', ['section' => [], 'title' => 'Not a field']]]];")
 		assertTrue(w.toString(), w.contains("No field 'b' in this entry's fields"))
 		assertFalse(w.toString(), w.any { it.contains("Not a field") })
+	}
+
+	fun testRegistryColspanItemIsAFieldButRepeaterItemIsNot() {
+		val w = warnings("config/cms-popups.php", "<?php return ['x' => ['fields' => ['a' => []], 'formLayout' => [" +
+			"['colspan' => 2, 'item' => 'b'], ['colspan' => 2, 'item' => ['field' => 'c']], ['repeater' => 'a', 'item' => ['d']]]]];")
+		assertEquals(listOf("b", "c"), w.mapNotNull { Regex("No field '(\\w+)' in this entry's fields").find(it)?.groupValues?.get(1) })
 	}
 
 	fun testMailCodesAndPlaceholders() {
