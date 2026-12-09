@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-09
+
 ### Fixed
 
 - Field completion and checks for a `colspan`'s `item` in schema and block layouts; only a repeater's `item` names fields relative to the item
@@ -20,5 +22,6 @@
 - Gutter navigation across a domain's model, controller, schemas, pages and route
 - Find usages and rename from relations, accessors, lang keys, columns, placeholders, schema keys and slots
 
-[Unreleased]: https://github.com/StudioITTI/itti-laravel-intellij/compare/0.1.0...HEAD
-[0.1.0]: https://github.com/StudioITTI/itti-laravel-intellij/commits/0.1.0
+[Unreleased]: https://github.com/StudioITTI/itti-laravel-intellij/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/StudioITTI/itti-laravel-intellij/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/StudioITTI/itti-laravel-intellij/commits/v0.1.0
