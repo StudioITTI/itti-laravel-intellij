@@ -38,7 +38,11 @@ object References {
 	private val LANG_KEY = Regex("^[a-z]+Key$")
 	private val SCHEMA_FILES = setOf("ModelSchema.yaml", "ListSchema.yaml", "EditSchema.yaml")
 	private val TRANSLATE_CALLS = setOf("t", "\$t", "tc", "\$tc", "te", "\$te", "trans", "trans_choice", "__")
-	private val FILTER_PATH = Regex("^list\\.filters\\.[^.]+\\.\\[](\\.field)?$")
+	/** A field path in a list or a `lists.<name>` variant. */
+	private val LIST_FIELD = Regex("^(list|lists\\.[^.]+)\\.(columns\\.\\[](\\.field)?|search\\.\\[]|totals\\.\\[]\\.field|filters\\.[^.]+\\.\\[](\\.field)?)$")
+	/** Layout conditions: their keys name fields, their values are what those fields are compared with. */
+	private val CONDITIONS = setOf("when", "whenAny", "whenNot", "whenEmpty")
+	private val COMPARING = setOf("when", "whenAny", "whenNot")
 	private val REL_SETTING = Regex("^fields\\.[^.]+\\.rel\\.(title_field|value_field|(attributes|search-attributes|sort-attributes)\\.\\[])$")
 	private val PARTIAL_DIRS = mapOf("cms-blocks.php" to "public.blocks.", "cms-popups.php" to "public.popups.")
 	private val PLACEHOLDER = Regex("\\{\\{\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*}}")
@@ -47,6 +51,7 @@ object References {
 
 	fun of(element: PsiElement): Array<PsiReference> = when (element) {
 		is YAMLScalar -> yaml(element)
+		is YAMLKeyValue -> yamlKey(element)
 		is JSLiteralExpression -> js(element)
 		is StringLiteralExpression -> php(element)
 		is XmlAttributeValue -> xml(element)
@@ -65,19 +70,32 @@ object References {
 		if (kv?.keyText == "html-preset") return Targets.htmlPreset(scalar, text, range)
 
 		if (scalar.containingFile.originalFile.name !in SCHEMA_FILES) return PsiReference.EMPTY_ARRAY
+		// Y16: a module gate, unless `module` is a field's own name
+		if (kv?.keyText == "module" && text != "~" && ((kv.parent as? YAMLMapping)?.parent as? YAMLKeyValue)?.keyText != "fields") {
+			return Targets.module(scalar, text, range)
+		}
 		val path = yamlPath(scalar)
 		val joined = path.joinToString(".")
 		val model = Models.forSchemaFile(scalar.containingFile) ?: return PsiReference.EMPTY_ARRAY
 		val inLayout = isInLayout(path)
+		conditionValue(scalar, model, path, text, range)?.let { return it }
 
 		return when {
 			isLayoutField(scalar, path) && path.last() == "repeater" ->
 				FieldPath.references(scalar, model, text, range, PathMode.FIELD) + Targets.repeaterCheck(scalar, model, text, range)
 
-			joined in setOf("list.columns.[]", "list.columns.[].field", "list.search.[]", "list.totals.[].field")
-				|| FILTER_PATH.matches(joined)
-				|| isLayoutField(scalar, path) ->
+			LIST_FIELD.matches(joined) || isLayoutField(scalar, path) ->
 				FieldPath.references(scalar, model, text, range, PathMode.FIELD)
+
+			// an embed's `columns`: fields of the child list
+			inLayout && path.size >= 2 && path.last() == "[]" && path[path.size - 2] == "columns"
+				&& (scalar.parent?.parent?.parent as? YAMLKeyValue)?.siblingKey("list") == true -> {
+				val resource = ((scalar.parent?.parent?.parent?.parent as? YAMLMapping)?.getKeyValueByKey("list")?.valueText)
+				val child = resource?.let { Targets.resourceModel(scalar, it) } ?: return PsiReference.EMPTY_ARRAY
+				FieldPath.references(scalar, child, text, range, PathMode.FIELD)
+			}
+
+			path.size == 4 && path[0] == "fields" && path[2] == "rel" && path[3] == "create" -> Targets.resource(scalar, text, range)
 
 			inLayout && (path.last() == "slot" || path.last() == "emptySlot" || path.getOrNull(path.size - 2) == "cells") ->
 				Targets.slot(scalar, model, text, range)
@@ -108,17 +126,21 @@ object References {
 		}
 	}
 
-	private fun isInLayout(path: List<String>) =
+	private fun isLayoutPath(path: List<String>) =
 		path.size >= 3 && path[0] in setOf("edit", "create") && path[1] == "formLayout" && "props" !in path
+
+	/** A layout path outside the condition maps, which have rules of their own. */
+	private fun isInLayout(path: List<String>) = isLayoutPath(path) && path.none { it in CONDITIONS }
 
 	/**
 	 * A bare item of a formLayout sequence, a colspan's `item:`, or a `field:` / `repeater:` value. Not inside a
-	 * repeater's `item` (named relative to the item) nor `props` (passed through to Vuetify).
+	 * repeater's `item` (named relative to the item), `props` (passed through to Vuetify) nor a list embed (what it
+	 * names belongs to the child list).
 	 */
 	private fun isLayoutField(scalar: YAMLScalar, path: List<String>): Boolean {
 		if (!isInLayout(path)) return false
 		val keyValues = generateSequence(scalar.parent) { it.parent }.filterIsInstance<YAMLKeyValue>()
-		if (keyValues.any { it.keyText == "item" && it.siblingKey("repeater") }) return false
+		if (keyValues.any { (it.keyText == "item" && it.siblingKey("repeater")) || (it.keyText != "list" && it.siblingKey("list")) }) return false
 		return when (path.last()) {
 			"[]", "field", "repeater" -> true
 			"item" -> (scalar.parent as YAMLKeyValue).siblingKey("colspan")
@@ -127,6 +149,47 @@ object References {
 	}
 
 	private fun YAMLKeyValue.siblingKey(key: String) = (parent as? YAMLMapping)?.getKeyValueByKey(key) != null
+
+	/**
+	 * A scalar inside a layout condition (SPEC Y14, Y15): a value compared with a field, a `whenEmpty` flag, or a
+	 * condition key's own value while its first key is still being typed. Null when the scalar is none of these.
+	 */
+	private fun conditionValue(scalar: YAMLScalar, model: PhpClass, path: List<String>, text: String, range: TextRange): Array<PsiReference>? {
+		if (!isLayoutPath(path)) return null
+		val n = path.size
+		val repeater = { repeaterOf(scalar) }
+		return when {
+			path[n - 1] in CONDITIONS -> Targets.conditionKeyCompletion(scalar, model, repeater(), range)
+			path[n - 2] == "whenEmpty" -> Targets.flagCompletion(scalar, range)
+			path[n - 2] in COMPARING -> Targets.optionValue(scalar, model, repeater(), path[n - 1], text, range)
+			n >= 4 && path[n - 1] == "[]" && path[n - 3] in COMPARING -> Targets.optionValue(scalar, model, repeater(), path[n - 2], text, range)
+			path.any { it in CONDITIONS } -> PsiReference.EMPTY_ARRAY
+			else -> null
+		}
+	}
+
+	/** Y14: the key of a condition map's entry names a field, relative to the repeater item when inside one. */
+	private fun yamlKey(kv: YAMLKeyValue): Array<PsiReference> {
+		val condition = (kv.parent as? YAMLMapping)?.parent as? YAMLKeyValue ?: return PsiReference.EMPTY_ARRAY
+		if (condition.keyText !in CONDITIONS || kv.containingFile.originalFile.name !in SCHEMA_FILES) return PsiReference.EMPTY_ARRAY
+		if (!isLayoutPath(yamlPath(condition))) return PsiReference.EMPTY_ARRAY
+		val model = Models.forSchemaFile(kv.containingFile) ?: return PsiReference.EMPTY_ARRAY
+		val key = kv.key ?: return PsiReference.EMPTY_ARRAY
+		var range = key.textRange.shiftLeft(kv.textRange.startOffset)
+		if (key.text.length >= 2 && key.text.first() in "'\"" && key.text.last() == key.text.first()) {
+			range = TextRange(range.startOffset + 1, range.endOffset - 1)
+		}
+		val text = range.substring(kv.text)
+		val repeater = repeaterOf(kv) ?: return FieldPath.references(kv, model, text, range, PathMode.FIELD)
+		val first = text.substringBefore('.')
+		return Targets.repeaterItemField(kv, model, repeater, first, TextRange(range.startOffset, range.startOffset + first.length))
+	}
+
+	/** The repeater whose `item` the element is in (the nearest), if any. */
+	private fun repeaterOf(element: PsiElement): String? =
+		generateSequence(element.parent) { it.parent }.filterIsInstance<YAMLKeyValue>()
+			.firstOrNull { it.keyText == "item" && it.siblingKey("repeater") }
+			?.let { (it.parent as YAMLMapping).getKeyValueByKey("repeater")?.valueText }
 
 	private fun yamlPath(element: PsiElement): List<String> {
 		val out = ArrayList<String>()
@@ -199,8 +262,56 @@ object References {
 		if (literal.parent is PhpReturn && (PsiTreeUtil.getParentOfType(literal, Function::class.java) as? Method)?.name == "view") {
 			return Targets.view(literal, text, range)
 		}
+		listVariant(literal, text, range)?.let { return it }
+		registryCondition(literal, text, range)?.let { return it }
 		registryLayoutField(literal, text, range, key)?.let { return it }
 		return PsiReference.EMPTY_ARRAY
+	}
+
+	/** P17: `protected ?string $listVariant = 'page';` */
+	private fun listVariant(literal: StringLiteralExpression, text: String, range: TextRange): Array<PsiReference>? {
+		val field = PsiTreeUtil.getParentOfType(literal, com.jetbrains.php.lang.psi.elements.Field::class.java) ?: return null
+		if (field.name != "listVariant" || field.defaultValue != literal) return null
+		val model = field.containingClass?.let(com.studioitti.laravel.model.Domains::modelOf)
+		return Targets.listVariant(literal, model, text, range)
+	}
+
+	/**
+	 * P15, P16: in a registry `formLayout`, a condition's key names one of the entry's fields, its value one of that
+	 * field's options.
+	 */
+	private fun registryCondition(literal: StringLiteralExpression, text: String, range: TextRange): Array<PsiReference>? {
+		val hashes = generateSequence(literal.parent) { it.parent }.filterIsInstance<ArrayHashElement>().toList()
+		val at = hashes.indexOfFirst { PhpArrays.keyOf(it) in CONDITIONS }
+		if (at < 1) return null
+		val condition = hashes[at]
+		// the entry of the condition's array that holds the literal
+		val entry = hashes[at - 1]
+		if (entry.parent != PhpArrays.value(condition)) return null
+		val registry = registryEntry(hashes.drop(at)) ?: return PsiReference.EMPTY_ARRAY
+		val fields = { PhpArrays.entry(registry, "fields")?.let { PhpArrays.value(it) as? ArrayCreationExpression } }
+		if (PhpArrays.unwrap(entry.key) == literal) {
+			return Targets.arrayKey(literal, text, range, fields, "field", "No field '$text' in this entry's fields")
+		}
+		if (at != 1) return PsiReference.EMPTY_ARRAY
+		val value = PhpArrays.value(entry)
+		if (value != literal && (value !is ArrayCreationExpression || literal.parent?.parent != value)) return PsiReference.EMPTY_ARRAY
+		if (PhpArrays.keyOf(condition) == "whenEmpty") return PsiReference.EMPTY_ARRAY // a boolean, not a string
+		val field = PhpArrays.keyOf(entry) ?: return PsiReference.EMPTY_ARRAY
+		return Targets.registryOptionValue(literal, fields, field, text, range)
+	}
+
+	/** The registry entry whose `formLayout` holds these hashes (innermost first); null under `props` or a repeater's `item`. */
+	private fun registryEntry(hashes: List<ArrayHashElement>): ArrayCreationExpression? {
+		for (hash in hashes) {
+			val k = PhpArrays.keyOf(hash)
+			if (k == "props" || (k == "item" && hash.hasSibling("repeater"))) return null
+			if (k == "formLayout") {
+				val entry = hash.parent as? ArrayCreationExpression ?: return null
+				return entry.takeIf { PhpArrays.entry(it, "fields")?.let { f -> PhpArrays.value(f) } is ArrayCreationExpression }
+			}
+		}
+		return null
 	}
 
 	private fun enclosingArrayKey(literal: StringLiteralExpression): String? {
@@ -220,8 +331,8 @@ object References {
 		var layout: ArrayHashElement? = null
 		for (hash in hashes) {
 			val k = PhpArrays.keyOf(hash)
-			// a repeater's `item` names fields relative to the item
-			if (k == "props" || (k == "item" && hash.hasSibling("repeater"))) return null
+			// a repeater's `item` names fields relative to the item; conditions are registryCondition()'s
+			if (k == "props" || k in CONDITIONS || (k == "item" && hash.hasSibling("repeater"))) return null
 			if (k == "formLayout") {
 				layout = hash
 				break

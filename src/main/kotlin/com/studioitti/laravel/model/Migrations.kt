@@ -63,7 +63,7 @@ object Migrations {
 				if (call.name != "create" && call.name != "table") continue
 				if (!isSchema) continue
 				val params = call.parameters
-				val table = (params.getOrNull(0) as? StringLiteralExpression)?.contents ?: continue
+				val table = tableName(params.getOrNull(0)) ?: continue
 				val closure = params.getOrNull(1)?.let { it as? Function ?: PsiTreeUtil.findChildOfType(it, Function::class.java) } ?: continue
 				val blueprint = closure.parameters.firstOrNull()?.name ?: continue
 				val columns = tables.getOrPut(table) { LinkedHashMap() }
@@ -76,6 +76,16 @@ object Migrations {
 			}
 		}
 		return tables
+	}
+
+	/** `'t'`, or `config('key', 't')`: the configured string, else the default. */
+	private fun tableName(arg: PsiElement?): String? {
+		if (arg is StringLiteralExpression) return arg.contents
+		val call = arg as? com.jetbrains.php.lang.psi.elements.FunctionReference ?: return null
+		if (call.name != "config" || call is MethodReference) return null
+		val key = (call.parameters.getOrNull(0) as? StringLiteralExpression)?.contents ?: return null
+		return (com.studioitti.laravel.support.PhpArrays.configValue(call, key) as? StringLiteralExpression)?.contents
+			?: (call.parameters.getOrNull(1) as? StringLiteralExpression)?.contents
 	}
 
 	private fun columnsOf(call: MethodReference): List<Pair<String, PsiElement>> {

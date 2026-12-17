@@ -29,6 +29,7 @@ import com.intellij.psi.xml.XmlAttributeValue
 import javax.swing.Icon
 import com.intellij.util.ProcessingContext
 import com.jetbrains.php.lang.psi.elements.StringLiteralExpression
+import org.jetbrains.yaml.psi.YAMLKeyValue
 import org.jetbrains.yaml.psi.YAMLScalar
 
 private object Provider : PsiReferenceProvider() {
@@ -39,6 +40,8 @@ private object Provider : PsiReferenceProvider() {
 class YamlReferenceContributor : PsiReferenceContributor() {
 	override fun registerReferenceProviders(registrar: PsiReferenceRegistrar) {
 		registrar.registerReferenceProvider(PlatformPatterns.psiElement(YAMLScalar::class.java), Provider)
+		// layout condition keys (SPEC Y14)
+		registrar.registerReferenceProvider(PlatformPatterns.psiElement(YAMLKeyValue::class.java), Provider)
 	}
 }
 
@@ -70,7 +73,7 @@ class PhpReferenceContributor : PsiReferenceContributor() {
 /** Unknown translation keys, keys missing in some locale, unknown fields and relations. */
 class ReferenceAnnotator : Annotator {
 	override fun annotate(element: PsiElement, holder: AnnotationHolder) {
-		if (element !is YAMLScalar && element !is JSLiteralExpression && element !is StringLiteralExpression && element !is XmlAttributeValue) return
+		if (element !is YAMLScalar && element !is YAMLKeyValue && element !is JSLiteralExpression && element !is StringLiteralExpression && element !is XmlAttributeValue) return
 		val refs = References.of(element)
 		if (refs.isEmpty()) return
 		val base = element.textRange.startOffset
