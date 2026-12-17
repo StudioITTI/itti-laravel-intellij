@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 Implements SPEC 1.3 — checked against laravel-main `958e40f0` and multi-tenant-modules `f76a4c36`.
 
 ### Added
@@ -38,6 +40,7 @@ Implements SPEC 1.3 — checked against laravel-main `958e40f0` and multi-tenant
 - Gutter navigation across a domain's model, controller, schemas, pages and route
 - Find usages and rename from relations, accessors, lang keys, columns, placeholders, schema keys and slots
 
-[Unreleased]: https://github.com/StudioITTI/itti-laravel-intellij/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/StudioITTI/itti-laravel-intellij/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/StudioITTI/itti-laravel-intellij/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/StudioITTI/itti-laravel-intellij/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/StudioITTI/itti-laravel-intellij/commits/v0.1.0
