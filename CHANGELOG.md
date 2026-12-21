@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Supports PhpStorm 2026.2 (built against 2026.2.5, verified against 2026.2.5 and 2026.3)
+
 ## [0.2.0] - 2026-12-17
 
 Implements SPEC 1.3 — checked against laravel-main `958e40f0` and multi-tenant-modules `f76a4c36`.
@@ -16,10 +20,6 @@ Implements SPEC 1.3 — checked against laravel-main `958e40f0` and multi-tenant
 - `protected ?string $listVariant` in a controller resolves to its `lists.<name>` key, with completion and an unknown-variant warning
 - Layout conditions (`when`, `whenAny`, `whenNot`, `whenEmpty`): their keys are fields (relative to a repeater's item inside one), their values complete from the field's `options`; in schema YAML and block layouts
 - `module:` gates resolve to `config/modules.php`, with completion and an unknown-module warning
-
-### Changed
-
-- Supports PhpStorm 2026.2 (built against 2026.2.5, verified against 2026.2.5 and 2026.3)
 
 ### Fixed
 
