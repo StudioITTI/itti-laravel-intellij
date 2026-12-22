@@ -3,6 +3,8 @@ package com.studioitti.laravel
 import com.studioitti.laravel.contrib.DeclarationRenameHandler
 import com.studioitti.laravel.contrib.References
 import com.intellij.codeInsight.daemon.impl.HighlightInfo
+import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction
+import com.intellij.navigation.NavigationItem
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
@@ -147,6 +149,31 @@ class Phase3Test : BasePlatformTestCase() {
 		// a Vue t() call is a frontend key, in lang/*.json, not a use of the PHP file
 		assertEquals(listOf("ListSchema.yaml"), usagesIn(key))
 		assertTrue(com.studioitti.laravel.contrib.UsagesHandlerFactory().canFindUsages(key))
+	}
+
+	/** Ctrl+click targets at `at` in a file, as `path: row text`. */
+	private fun gotoTargets(path: String, at: String): List<String> {
+		myFixture.configureFromExistingVirtualFile(myFixture.findFileInTempDir(path))
+		return GotoDeclarationAction.findAllTargetElements(project, myFixture.editor, myFixture.file.text.indexOf(at) + 2)
+			.map { (it as NavigationItem).presentation!!.run { "$locationString | $presentableText" } }
+	}
+
+	fun testLangKeyGoesToTheOtherLocales() {
+		assertEquals(listOf("resources/lang/bg/admin.php | bg: Създаден от"), gotoTargets("resources/lang/en/admin.php", "created_by"))
+		assertEquals(listOf("resources/lang/en/admin.php | en: Created by"), gotoTargets("resources/lang/bg/admin.php", "created_by"))
+		assertEquals(listOf("resources/lang/bg/admin.php | bg: {…}"), gotoTargets("resources/lang/en/admin.php", "common"))
+		myFixture.addFileToProject("resources/lang/de/admin.php", "<?php return ['common' => ['created_by' => 'Erstellt von']];")
+		assertEquals(
+			listOf("resources/lang/bg/admin.php | bg: Създаден от", "resources/lang/de/admin.php | de: Erstellt von"),
+			gotoTargets("resources/lang/en/admin.php", "created_by"),
+		)
+	}
+
+	fun testFrontendKeyGoesToTheOtherLocales() {
+		assertEquals(listOf("lang/bg.json | bg: Отказ"), gotoTargets("lang/en.json", "admin.chrome.cancel"))
+		assertEquals(listOf("lang/en.json | en: Cancel"), gotoTargets("lang/bg.json", "admin.chrome.cancel"))
+		val handler = com.studioitti.laravel.contrib.OtherLocalesHandler()
+		assertNull(handler.getGotoDeclarationTargets(jsonKey("lang/en.json", "admin.chrome.only_en").firstChild, 0, null))
 	}
 
 	fun testLangKeyRenameInEveryLocaleAndUsage() {

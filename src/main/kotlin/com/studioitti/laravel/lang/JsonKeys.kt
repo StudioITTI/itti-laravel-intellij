@@ -50,6 +50,11 @@ object JsonKeys {
 		(file.topLevelValue as? JsonObject)?.findProperty(key)?.let { Entry(locale, file, it) }
 	}
 
+	/** The key in each locale, as labelled chooser rows. */
+	fun targets(context: PsiElement, key: String): List<LabelledTarget> = resolve(context, key).map {
+		LabelledTarget(it.target, "${it.locale}: ${(it.text ?: key).take(80)}", it.file.virtualFile?.relativeTo(context), AllIcons.Nodes.Property)
+	}
+
 	fun isLangFile(file: PsiFile?): Boolean {
 		val vf = file?.originalFile?.virtualFile ?: return false
 		val root = LaravelProject.root(file) ?: return false
@@ -112,9 +117,7 @@ class JsonKeyReference(
 	val key: String get() = segments.joinToString(".")
 
 	override fun multiResolve(incompleteCode: Boolean): Array<ResolveResult> =
-		PsiElementResolveResult.createResults(JsonKeys.resolve(element, key).map {
-			LabelledTarget(it.target, "${it.locale}: ${(it.text ?: key).take(80)}", it.file.virtualFile?.relativeTo(element), AllIcons.Nodes.Property)
-		})
+		PsiElementResolveResult.createResults(JsonKeys.targets(element, key))
 
 	/** Only the last segment is a usage of the key, so a rename touches one segment per string. */
 	override fun isReferenceTo(target: PsiElement): Boolean =

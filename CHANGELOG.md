@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Ctrl+click on a key in a lang file (PHP or JSON) goes to the same key in the other locales
+
 ## [0.2.1] - 2026-12-21
 
 ### Changed

@@ -9,6 +9,7 @@ field and `rel:` paths, slots, config registries, permissions, mail templates. W
 **Translation keys** (YAML `*Key` and PHP `'…Key' =>` in `resources/lang/<locale>/*.php`; `t()` / `$t()` / `__()` in
 JS/Vue in `lang/<locale>.json`, the only file the SPA reads)
 - Ctrl+click any segment → that key in every locale, each row labelled `en: …` / `bg: …`
+- Ctrl+click a key in a lang file → the same key in the other locales
 - Completion level by level
 - Warnings: unknown key, missing in a locale
 - Alt+Enter: add the key to the missing locales (the PHP or the JSON files)
